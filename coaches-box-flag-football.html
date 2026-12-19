@@ -196,6 +196,16 @@
     gap: clamp(28px, 4.5vw, 60px); align-items: start;
   }
   @media (max-width: 900px) { .pillar-body { grid-template-columns: 1fr; } }
+  /* Second and third rows inside a pillar: one feature each. */
+  .pillar-sub { margin-top: clamp(44px, 6vw, 80px); padding-top: clamp(32px, 4.5vw, 56px); border-top: 1px solid var(--field-line); }
+  .pillar-sub-title { font-family: var(--serif); font-size: clamp(24px, 3vw, 34px); color: var(--cream); margin: 0 0 6px; }
+  .pillar-sub-lede { font-size: 16px; line-height: 1.6; color: var(--cream-soft); margin: 0 0 clamp(22px, 3vw, 34px); max-width: 60ch; }
+  .pillar-sub .pillar-body.flip { grid-template-columns: 1.05fr 1fr; }
+  @media (max-width: 900px) { .pillar-sub .pillar-body.flip { grid-template-columns: 1fr; } }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(20px, 3vw, 40px); }
+  @media (max-width: 900px) { .trio { grid-template-columns: 1fr; } }
+  .trio h4 { margin: 0 0 6px; font-size: 13px; letter-spacing: .09em; text-transform: uppercase; color: var(--gold); }
+  .trio p { margin: 0; font-size: 15.5px; line-height: 1.65; color: var(--cream-soft); }
 
 
   /* annotated tracking figure: image full width, callouts numbered beneath */
@@ -220,6 +230,7 @@
     color: var(--gold-deep); font-size: 14px;
   }
   .points strong { color: var(--cream); font-weight: 600; }
+  .points a { color: var(--gold); }
 
   .figure-stack { display: grid; gap: 24px; }
 
@@ -410,8 +421,8 @@
         <ul class="points">
           <li><strong>Chart your plays.</strong> Routes, motion and formations on a canvas built for flag, with your own terminology for formation, motion, play, direction and tag.</li>
           <li><strong>Custom route tree.</strong> Redraw a route once and every play that runs it updates to match.</li>
-          <li><strong>Call sheets and wristbands.</strong> Printed with the play actually drawn on them, sized to real wristband windows.</li>
-          <li><strong>Sideline whiteboard.</strong> Start from any formation, sketch the adjustment in real time, and save it as a new play.</li>
+          <li><strong>Call sheets and wristbands.</strong> Printed with the play actually drawn on them, sized to real wristband windows. <a href="#wristbands">More on wristbands</a>.</li>
+          <li><strong>Sideline whiteboard.</strong> Start from any formation, sketch the adjustment in real time, and save it as a new play. <a href="#whiteboard">More on the whiteboard</a>.</li>
           <li><strong>Offense and defense together.</strong> Both sides of the ball in one team playbook, filterable by formation and category.</li>
         </ul>
         <figure>
@@ -421,6 +432,40 @@
           </div>
           <figcaption>The team playbook &mdash; every call, filterable by formation and category</figcaption>
         </figure>
+      </div>
+
+      <!-- Wristbands -->
+      <div class="pillar-sub" id="wristbands">
+        <h3 class="pillar-sub-title">Wristbands</h3>
+        <p class="pillar-sub-lede">Build the band from your playbook, print it to fit the window you actually own, and call from it on game day.</p>
+        <div class="pillar-body flip">
+          <figure>
+            <div class="shot-frame">
+              <img src="assets/flag-football-wristband.png" alt="A wristband in Coaches Box Flag Football with red and green panels of eight drawn plays each" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';">
+              <div class="shot-ph"><span class="icon">▣</span><span>Add screenshot<br><code>assets/flag-football-wristband.png</code></span></div>
+            </div>
+            <figcaption>A game-day wristband &mdash; three color panels, eight plays each, every one drawn</figcaption>
+          </figure>
+          <ul class="points">
+            <li><strong>Three color panels.</strong> Red, Green and Blue to start; rename or recolor them to match how you call. Every slot gets a short code like R1, G3 or B7.</li>
+            <li><strong>The play, not just its name.</strong> Each window prints the diagram as you drew it, with position letters your players can read at a glance. Choose what shows &mdash; formation, play name, routes.</li>
+            <li><strong>Sized to your window.</strong> Measure one window on your wristband, match it in the app, and pick how many plays go on a panel. Print it or export a PDF.</li>
+            <li><strong>Fill it fast.</strong> Add plays from the playbook, swap one slot for another, or draw a new play straight into an empty slot.</li>
+            <li><strong>It becomes your call list.</strong> Turn a wristband on and its slots appear across the top of Live Input. Tap R4 and that snap is tagged with the play you called.</li>
+            <li><strong>Or print it as a play sheet.</strong> The same plays, full size, for the coach holding the clipboard.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Whiteboard -->
+      <div class="pillar-sub" id="whiteboard">
+        <h3 class="pillar-sub-title">Sideline whiteboard</h3>
+        <p class="pillar-sub-lede">For the adjustment you think of at halftime. Sketch it on top of what you already run, then keep it.</p>
+        <div class="trio">
+          <div><h4>Start from what you run</h4><p>Open a board from any play or formation in your playbook, or from a blank field. Your players are already lined up where they belong.</p></div>
+          <div><h4>Sketch it</h4><p>Drag players, draw new lines and pick how each one ends. Put a defensive look across from it to show your kids what they are attacking.</p></div>
+          <div><h4>Keep it</h4><p>Save the board to come back to, or save it as a new play and it lands in the playbook, ready to call on the next snap. Your original play is never changed.</p></div>
+        </div>
       </div>
     </div>
   </section>
