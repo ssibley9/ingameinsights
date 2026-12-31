@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Coaches — InGameInsights</title>
+<meta name="theme-color" content="#0b3d2e">
+<link rel="icon" type="image/png" href="../assets/logo.png">
+<style>
+  :root { --field:#0b3d2e; --field-mid:#12503c; --field-line:#1d5d46; --cream:#efdc99; --cream-soft:#d4c285; --gold:#b8860b; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  html,body { height:100%; }
+  body { font-family:"Inter",-apple-system,system-ui,sans-serif; background:var(--field); color:var(--cream); line-height:1.55; -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:720px; margin:0 auto; padding:48px 24px; }
+  .brand { font-size:13px; letter-spacing:.14em; text-transform:uppercase; color:var(--cream-soft); text-decoration:none; }
+  h1 { font-size:32px; margin:10px 0 6px; }
+  p.lead { color:var(--cream-soft); margin-bottom:26px; }
+  form { display:flex; gap:10px; flex-wrap:wrap; }
+  input[type=password] { flex:1; min-width:220px; font:inherit; padding:12px 14px; border-radius:10px; border:1px solid var(--field-line); background:var(--field-mid); color:var(--cream); }
+  button { font:inherit; font-weight:600; padding:12px 18px; border-radius:10px; border:0; background:var(--cream); color:var(--field); cursor:pointer; }
+  button.quiet { background:transparent; color:var(--cream-soft); border:1px solid var(--field-line); padding:8px 14px; font-weight:500; }
+  a.quiet { color:var(--cream-soft); border:1px solid var(--field-line); padding:8px 14px; border-radius:10px; text-decoration:none; font-size:inherit; }
+  button:disabled { opacity:.6; cursor:default; }
+  .msg { margin-top:14px; min-height:1.5em; color:#ffb4a8; }
+  .msg.ok { color:var(--cream-soft); }
+  ul.reports { list-style:none; margin-top:8px; }
+  details { margin-bottom:18px; }
+  summary { cursor:pointer; font-size:20px; font-weight:700; padding:6px 0; }
+  summary .count { font-size:13px; font-weight:500; color:var(--cream-soft); margin-left:8px; }
+  input[type=search] { width:100%; font:inherit; padding:10px 14px; border-radius:10px; border:1px solid var(--field-line); background:var(--field-mid); color:var(--cream); margin-bottom:18px; }
+  ul.reports li { border:1px solid var(--field-line); background:var(--field-mid); border-radius:12px; margin-bottom:10px; }
+  ul.reports a { display:block; padding:14px 16px; color:var(--cream); text-decoration:none; }
+  ul.reports a:hover { background:rgba(255,255,255,.04); border-radius:12px; }
+  .title { font-weight:600; font-size:17px; }
+  .when { font-size:13px; color:var(--cream-soft); }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:18px; }
+  #viewer { display:none; position:fixed; inset:0; background:#fff; flex-direction:column; }
+  #viewer .bar { background:var(--field); color:var(--cream); padding:8px 12px; display:flex; gap:10px; align-items:center; }
+  #viewer .bar .name { flex:1; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #viewer iframe { flex:1; width:100%; border:0; background:#fff; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="brand" href="../">InGameInsights</a>
+
+  <section id="gate">
+    <h1 id="pagetitle">Coaches</h1>
+    <p class="lead" id="pagelead">Team reports for the coaching staff. Enter the password to open them.</p>
+    <form id="unlock">
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
+      <button type="submit" id="go">Open</button>
+    </form>
+    <p class="msg" id="msg"></p>
+  </section>
+
+  <section id="list" hidden>
+    <div class="top">
+      <h1>Reports</h1>
+      <button class="quiet" id="lock">Lock</button>
+    </div>
+    <p class="lead" id="updated"></p>
+    <input type="search" id="filter" placeholder="Find a report" hidden>
+    <div id="reports"></div>
+    <p class="msg" id="listmsg"></p>
+  </section>
+</div>
+
+<div id="viewer">
+  <div class="bar">
+    <button class="quiet" id="back">&larr; All reports</button>
+    <span class="name" id="viewname"></span>
+    <button class="quiet" id="newtab">Open in new tab</button>
+    <a class="quiet" id="download" href="#">Download</a>
+  </div>
+  <iframe id="frame" title="Report"></iframe>
+</div>
+
+<script>
+// Everything here is encrypted before it is uploaded (AES-256-GCM, key from
+// the staff password by PBKDF2-SHA256). Nothing is readable without the
+// password, and the password never leaves this browser.
+function b64ToBytes(text) {
+  var raw = atob(text), bytes = new Uint8Array(raw.length);
+  for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+async function decryptEnvelope(envelope, password) {
+  var material = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  var key = await crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: b64ToBytes(envelope.salt), iterations: envelope.iter, hash: "SHA-256" },
+    material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  var plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(envelope.iv) }, key, b64ToBytes(envelope.ct));
+  return new Uint8Array(plain);
+}
+async function decryptText(envelope, password) {
+  return new TextDecoder().decode(await decryptEnvelope(envelope, password));
+}
+// A CSV as rows of cells: quoted cells may hold commas, quotes and line breaks.
+function parseCSV(text) {
+  var rows = [], row = [], cell = "", quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function escapeHTML(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+// A CSV shown as a page: a plain table, section titles on their own line.
+function csvPage(text, title) {
+  var body = parseCSV(text).map(function (row) {
+    var filled = row.filter(function (cell) { return cell !== ""; });
+    if (!filled.length) return "<tr class='gap'><td></td></tr>";
+    if (filled.length === 1 && row.length === 1) return "<tr class='head'><td colspan='99'>" + escapeHTML(row[0]) + "</td></tr>";
+    return "<tr>" + row.map(function (cell) { return "<td>" + escapeHTML(cell) + "</td>"; }).join("") + "</tr>";
+  }).join("");
+  return "<!doctype html><html><head><meta charset='utf-8'><title>" + escapeHTML(title) + "</title><style>"
+    + "body{font:14px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;margin:20px;color:#1a1a1a}"
+    + "table{border-collapse:collapse}td{padding:4px 10px;border-bottom:1px solid #e4e4e4;white-space:nowrap}"
+    + "tr.head td{font-weight:700;border-bottom:2px solid #999;padding-top:14px}tr.gap td{border:0;height:10px}"
+    + "</style></head><body><table>" + body + "</table></body></html>";
+}
+async function fetchEnvelope(path) {
+  var response = await fetch(path + "?t=" + Date.now(), { cache: "no-store" });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("network");
+  return response.json();
+}
+function formatDate(iso) {
+  var date = new Date(iso);
+  return isNaN(date) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+
+// What this page is called. The rest of the file is the same for every
+// protected page on the site.
+var PAGE = { title: "Parents", lead: "Enter the password to open the reports." };
+
+if (typeof document !== "undefined") (function () {
+  document.title = PAGE.title + " — InGameInsights";
+  document.getElementById("pagetitle").textContent = PAGE.title;
+  document.getElementById("pagelead").textContent = PAGE.lead;
+  var password = null, blobURL = null, fileURL = null;
+  function $(id) { return document.getElementById(id); }
+  function remember(value) { try { value === null ? sessionStorage.removeItem("page:" + location.pathname) : sessionStorage.setItem("page:" + location.pathname, value); } catch (e) {} }
+  function recalled() { try { return sessionStorage.getItem("page:" + location.pathname); } catch (e) { return null; } }
+
+  async function open(candidate) {
+    $("go").disabled = true; $("msg").className = "msg ok"; $("msg").textContent = "Opening…";
+    try {
+      var envelope = await fetchEnvelope("manifest.enc");
+      var manifest = { reports: [] };
+      if (envelope) manifest = JSON.parse(await decryptText(envelope, candidate));
+      password = candidate; remember(candidate);
+      showList(manifest, !envelope);
+    } catch (error) {
+      remember(null);
+      $("msg").className = "msg";
+      $("msg").textContent = error && error.message === "network"
+        ? "Couldn't reach the reports. Check your connection and try again."
+        : "That password didn't work.";
+    }
+    $("go").disabled = false;
+  }
+
+  function reportItem(report) {
+    var item = document.createElement("li"), link = document.createElement("a");
+    var title = document.createElement("div"), when = document.createElement("div");
+    title.className = "title"; title.textContent = report.title;
+    when.className = "when";
+    var kind = report.type === "pdf" ? "PDF · " : report.type === "csv" ? "Spreadsheet · " : "";
+    when.textContent = kind + (report.through ? "Through " + formatDate(report.through) + " · " : "") + "Published " + formatDate(report.published);
+    link.href = "#"; link.appendChild(title); link.appendChild(when);
+    link.addEventListener("click", function (event) { event.preventDefault(); view(report); });
+    item.appendChild(link);
+    return item;
+  }
+
+  // The reports under their sections, newest first in each. Sections come
+  // in the order the page was set up with; a report without one goes under
+  // "Other" (or, when nothing has a section, the list is just the list).
+  function drawReports(manifest, query) {
+    var box = $("reports"); box.innerHTML = "";
+    var words = (query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    var reports = (manifest.reports || []).filter(function (report) {
+      var text = (report.title + " " + (report.section || "")).toLowerCase();
+      return words.every(function (word) { return text.indexOf(word) >= 0; });
+    }).sort(function (a, b) { return a.published < b.published ? 1 : -1; });
+
+    var order = (manifest.sections || []).slice(), groups = {};
+    reports.forEach(function (report) {
+      var name = report.section || "";
+      if (name && order.indexOf(name) < 0) order.push(name);
+      (groups[name] = groups[name] || []).push(report);
+    });
+    var sectioned = order.some(function (name) { return groups[name]; });
+    if (groups[""]) order.push("");
+    order.forEach(function (name) {
+      if (!groups[name]) return;
+      var list = document.createElement("ul"); list.className = "reports";
+      groups[name].forEach(function (report) { list.appendChild(reportItem(report)); });
+      if (!sectioned) { box.appendChild(list); return; }
+      var section = document.createElement("details"), heading = document.createElement("summary"), count = document.createElement("span");
+      section.open = true;
+      heading.textContent = name || "Other";
+      count.className = "count"; count.textContent = groups[name].length;
+      heading.appendChild(count); section.appendChild(heading); section.appendChild(list);
+      box.appendChild(section);
+    });
+    if (!reports.length && words.length) box.textContent = "No report matches that.";
+  }
+
+  function showList(manifest, empty) {
+    $("gate").hidden = true; $("list").hidden = false;
+    var reports = (manifest.reports || []).slice().sort(function (a, b) { return a.published < b.published ? 1 : -1; });
+    $("updated").textContent = empty || !reports.length
+      ? "Nothing has been published yet."
+      : "Last updated " + formatDate(reports[0].published) + ".";
+    $("filter").hidden = reports.length < 8;
+    $("filter").oninput = function () { drawReports(manifest, $("filter").value); };
+    drawReports(manifest, "");
+  }
+
+  async function view(report) {
+    $("listmsg").className = "msg ok"; $("listmsg").textContent = "Opening " + report.title + "…";
+    try {
+      var envelope = await fetchEnvelope(report.file);
+      if (!envelope) throw new Error("missing");
+      var bytes = await decryptEnvelope(envelope, password);
+      var type = report.type || "html";
+      var mime = type === "pdf" ? "application/pdf" : type === "csv" ? "text/csv" : "text/html";
+      if (blobURL && blobURL !== fileURL) URL.revokeObjectURL(blobURL);
+      if (fileURL) URL.revokeObjectURL(fileURL);
+      // The file itself, for Download; and what is shown, which for a CSV
+      // is a table made from it.
+      fileURL = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      blobURL = type === "csv"
+        ? URL.createObjectURL(new Blob([csvPage(new TextDecoder().decode(bytes), report.title)], { type: "text/html" }))
+        : fileURL;
+      $("download").href = fileURL;
+      $("download").setAttribute("download", report.name || (report.title + "." + type));
+      $("frame").src = blobURL; $("viewname").textContent = report.title;
+      $("viewer").style.display = "flex"; $("listmsg").textContent = "";
+    } catch (error) {
+      $("listmsg").className = "msg"; $("listmsg").textContent = "Couldn't open that report.";
+    }
+  }
+
+  $("unlock").addEventListener("submit", function (event) { event.preventDefault(); open($("password").value); });
+  $("back").addEventListener("click", function () { $("viewer").style.display = "none"; $("frame").src = "about:blank"; });
+  $("newtab").addEventListener("click", function () { if (blobURL) window.open(blobURL, "_blank"); });
+  $("lock").addEventListener("click", function () { remember(null); location.reload(); });
+
+  var saved = recalled();
+  if (saved) open(saved);
+})();
+</script>
+</body>
+</html>
