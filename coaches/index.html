@@ -25,6 +25,10 @@
   .msg { margin-top:14px; min-height:1.5em; color:#ffb4a8; }
   .msg.ok { color:var(--cream-soft); }
   ul.reports { list-style:none; margin-top:8px; }
+  details { margin-bottom:18px; }
+  summary { cursor:pointer; font-size:20px; font-weight:700; padding:6px 0; }
+  summary .count { font-size:13px; font-weight:500; color:var(--cream-soft); margin-left:8px; }
+  input[type=search] { width:100%; font:inherit; padding:10px 14px; border-radius:10px; border:1px solid var(--field-line); background:var(--field-mid); color:var(--cream); margin-bottom:18px; }
   ul.reports li { border:1px solid var(--field-line); background:var(--field-mid); border-radius:12px; margin-bottom:10px; }
   ul.reports a { display:block; padding:14px 16px; color:var(--cream); text-decoration:none; }
   ul.reports a:hover { background:rgba(255,255,255,.04); border-radius:12px; }
@@ -43,10 +47,10 @@
   <a class="brand" href="../">InGameInsights</a>
 
   <section id="gate">
-    <h1>Coaches</h1>
-    <p class="lead">Team reports for the coaching staff. Enter the staff password to open them.</p>
+    <h1 id="pagetitle">Coaches</h1>
+    <p class="lead" id="pagelead">Team reports for the coaching staff. Enter the password to open them.</p>
     <form id="unlock">
-      <input type="password" id="password" placeholder="Staff password" autocomplete="current-password" required>
+      <input type="password" id="password" placeholder="Password" autocomplete="current-password" required>
       <button type="submit" id="go">Open</button>
     </form>
     <p class="msg" id="msg"></p>
@@ -58,7 +62,8 @@
       <button class="quiet" id="lock">Lock</button>
     </div>
     <p class="lead" id="updated"></p>
-    <ul class="reports" id="reports"></ul>
+    <input type="search" id="filter" placeholder="Find a report" hidden>
+    <div id="reports"></div>
     <p class="msg" id="listmsg"></p>
   </section>
 </div>
@@ -139,11 +144,18 @@ function formatDate(iso) {
   return isNaN(date) ? "" : date.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 }
 
+// What this page is called. The rest of the file is the same for every
+// protected page on the site.
+var PAGE = { title: "Coaches", lead: "Team reports for the coaching staff. Enter the password to open them." };
+
 if (typeof document !== "undefined") (function () {
+  document.title = PAGE.title + " — InGameInsights";
+  document.getElementById("pagetitle").textContent = PAGE.title;
+  document.getElementById("pagelead").textContent = PAGE.lead;
   var password = null, blobURL = null, fileURL = null;
   function $(id) { return document.getElementById(id); }
-  function remember(value) { try { value === null ? sessionStorage.removeItem("coaches") : sessionStorage.setItem("coaches", value); } catch (e) {} }
-  function recalled() { try { return sessionStorage.getItem("coaches"); } catch (e) { return null; } }
+  function remember(value) { try { value === null ? sessionStorage.removeItem("page:" + location.pathname) : sessionStorage.setItem("page:" + location.pathname, value); } catch (e) {} }
+  function recalled() { try { return sessionStorage.getItem("page:" + location.pathname); } catch (e) { return null; } }
 
   async function open(candidate) {
     $("go").disabled = true; $("msg").className = "msg ok"; $("msg").textContent = "Opening…";
@@ -163,24 +175,62 @@ if (typeof document !== "undefined") (function () {
     $("go").disabled = false;
   }
 
+  function reportItem(report) {
+    var item = document.createElement("li"), link = document.createElement("a");
+    var title = document.createElement("div"), when = document.createElement("div");
+    title.className = "title"; title.textContent = report.title;
+    when.className = "when";
+    var kind = report.type === "pdf" ? "PDF · " : report.type === "csv" ? "Spreadsheet · " : "";
+    when.textContent = kind + (report.through ? "Through " + formatDate(report.through) + " · " : "") + "Published " + formatDate(report.published);
+    link.href = "#"; link.appendChild(title); link.appendChild(when);
+    link.addEventListener("click", function (event) { event.preventDefault(); view(report); });
+    item.appendChild(link);
+    return item;
+  }
+
+  // The reports under their sections, newest first in each. Sections come
+  // in the order the page was set up with; a report without one goes under
+  // "Other" (or, when nothing has a section, the list is just the list).
+  function drawReports(manifest, query) {
+    var box = $("reports"); box.innerHTML = "";
+    var words = (query || "").toLowerCase().split(/\s+/).filter(Boolean);
+    var reports = (manifest.reports || []).filter(function (report) {
+      var text = (report.title + " " + (report.section || "")).toLowerCase();
+      return words.every(function (word) { return text.indexOf(word) >= 0; });
+    }).sort(function (a, b) { return a.published < b.published ? 1 : -1; });
+
+    var order = (manifest.sections || []).slice(), groups = {};
+    reports.forEach(function (report) {
+      var name = report.section || "";
+      if (name && order.indexOf(name) < 0) order.push(name);
+      (groups[name] = groups[name] || []).push(report);
+    });
+    var sectioned = order.some(function (name) { return groups[name]; });
+    if (groups[""]) order.push("");
+    order.forEach(function (name) {
+      if (!groups[name]) return;
+      var list = document.createElement("ul"); list.className = "reports";
+      groups[name].forEach(function (report) { list.appendChild(reportItem(report)); });
+      if (!sectioned) { box.appendChild(list); return; }
+      var section = document.createElement("details"), heading = document.createElement("summary"), count = document.createElement("span");
+      section.open = true;
+      heading.textContent = name || "Other";
+      count.className = "count"; count.textContent = groups[name].length;
+      heading.appendChild(count); section.appendChild(heading); section.appendChild(list);
+      box.appendChild(section);
+    });
+    if (!reports.length && words.length) box.textContent = "No report matches that.";
+  }
+
   function showList(manifest, empty) {
     $("gate").hidden = true; $("list").hidden = false;
     var reports = (manifest.reports || []).slice().sort(function (a, b) { return a.published < b.published ? 1 : -1; });
     $("updated").textContent = empty || !reports.length
       ? "Nothing has been published yet."
       : "Last updated " + formatDate(reports[0].published) + ".";
-    var list = $("reports"); list.innerHTML = "";
-    reports.forEach(function (report) {
-      var item = document.createElement("li"), link = document.createElement("a");
-      var title = document.createElement("div"), when = document.createElement("div");
-      title.className = "title"; title.textContent = report.title;
-      when.className = "when";
-      var kind = report.type === "pdf" ? "PDF · " : report.type === "csv" ? "Spreadsheet · " : "";
-      when.textContent = kind + (report.through ? "Through " + formatDate(report.through) + " · " : "") + "Published " + formatDate(report.published);
-      link.href = "#"; link.appendChild(title); link.appendChild(when);
-      link.addEventListener("click", function (event) { event.preventDefault(); view(report); });
-      item.appendChild(link); list.appendChild(item);
-    });
+    $("filter").hidden = reports.length < 8;
+    $("filter").oninput = function () { drawReports(manifest, $("filter").value); };
+    drawReports(manifest, "");
   }
 
   async function view(report) {
