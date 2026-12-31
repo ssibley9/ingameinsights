@@ -20,6 +20,7 @@
   input[type=password] { flex:1; min-width:220px; font:inherit; padding:12px 14px; border-radius:10px; border:1px solid var(--field-line); background:var(--field-mid); color:var(--cream); }
   button { font:inherit; font-weight:600; padding:12px 18px; border-radius:10px; border:0; background:var(--cream); color:var(--field); cursor:pointer; }
   button.quiet { background:transparent; color:var(--cream-soft); border:1px solid var(--field-line); padding:8px 14px; font-weight:500; }
+  a.quiet { color:var(--cream-soft); border:1px solid var(--field-line); padding:8px 14px; border-radius:10px; text-decoration:none; font-size:inherit; }
   button:disabled { opacity:.6; cursor:default; }
   .msg { margin-top:14px; min-height:1.5em; color:#ffb4a8; }
   .msg.ok { color:var(--cream-soft); }
@@ -67,6 +68,7 @@
     <button class="quiet" id="back">&larr; All reports</button>
     <span class="name" id="viewname"></span>
     <button class="quiet" id="newtab">Open in new tab</button>
+    <a class="quiet" id="download" href="#">Download</a>
   </div>
   <iframe id="frame" title="Report"></iframe>
 </div>
@@ -86,7 +88,45 @@ async function decryptEnvelope(envelope, password) {
     { name: "PBKDF2", salt: b64ToBytes(envelope.salt), iterations: envelope.iter, hash: "SHA-256" },
     material, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
   var plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(envelope.iv) }, key, b64ToBytes(envelope.ct));
-  return new TextDecoder().decode(plain);
+  return new Uint8Array(plain);
+}
+async function decryptText(envelope, password) {
+  return new TextDecoder().decode(await decryptEnvelope(envelope, password));
+}
+// A CSV as rows of cells: quoted cells may hold commas, quotes and line breaks.
+function parseCSV(text) {
+  var rows = [], row = [], cell = "", quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    var ch = text[i];
+    if (quoted) {
+      if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function escapeHTML(text) {
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+// A CSV shown as a page: a plain table, section titles on their own line.
+function csvPage(text, title) {
+  var body = parseCSV(text).map(function (row) {
+    var filled = row.filter(function (cell) { return cell !== ""; });
+    if (!filled.length) return "<tr class='gap'><td></td></tr>";
+    if (filled.length === 1 && row.length === 1) return "<tr class='head'><td colspan='99'>" + escapeHTML(row[0]) + "</td></tr>";
+    return "<tr>" + row.map(function (cell) { return "<td>" + escapeHTML(cell) + "</td>"; }).join("") + "</tr>";
+  }).join("");
+  return "<!doctype html><html><head><meta charset='utf-8'><title>" + escapeHTML(title) + "</title><style>"
+    + "body{font:14px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;margin:20px;color:#1a1a1a}"
+    + "table{border-collapse:collapse}td{padding:4px 10px;border-bottom:1px solid #e4e4e4;white-space:nowrap}"
+    + "tr.head td{font-weight:700;border-bottom:2px solid #999;padding-top:14px}tr.gap td{border:0;height:10px}"
+    + "</style></head><body><table>" + body + "</table></body></html>";
 }
 async function fetchEnvelope(path) {
   var response = await fetch(path + "?t=" + Date.now(), { cache: "no-store" });
@@ -100,7 +140,7 @@ function formatDate(iso) {
 }
 
 if (typeof document !== "undefined") (function () {
-  var password = null, blobURL = null;
+  var password = null, blobURL = null, fileURL = null;
   function $(id) { return document.getElementById(id); }
   function remember(value) { try { value === null ? sessionStorage.removeItem("coaches") : sessionStorage.setItem("coaches", value); } catch (e) {} }
   function recalled() { try { return sessionStorage.getItem("coaches"); } catch (e) { return null; } }
@@ -110,7 +150,7 @@ if (typeof document !== "undefined") (function () {
     try {
       var envelope = await fetchEnvelope("manifest.enc");
       var manifest = { reports: [] };
-      if (envelope) manifest = JSON.parse(await decryptEnvelope(envelope, candidate));
+      if (envelope) manifest = JSON.parse(await decryptText(envelope, candidate));
       password = candidate; remember(candidate);
       showList(manifest, !envelope);
     } catch (error) {
@@ -135,7 +175,8 @@ if (typeof document !== "undefined") (function () {
       var title = document.createElement("div"), when = document.createElement("div");
       title.className = "title"; title.textContent = report.title;
       when.className = "when";
-      when.textContent = (report.through ? "Through " + formatDate(report.through) + " · " : "") + "Published " + formatDate(report.published);
+      var kind = report.type === "pdf" ? "PDF · " : report.type === "csv" ? "Spreadsheet · " : "";
+      when.textContent = kind + (report.through ? "Through " + formatDate(report.through) + " · " : "") + "Published " + formatDate(report.published);
       link.href = "#"; link.appendChild(title); link.appendChild(when);
       link.addEventListener("click", function (event) { event.preventDefault(); view(report); });
       item.appendChild(link); list.appendChild(item);
@@ -147,9 +188,19 @@ if (typeof document !== "undefined") (function () {
     try {
       var envelope = await fetchEnvelope(report.file);
       if (!envelope) throw new Error("missing");
-      var html = await decryptEnvelope(envelope, password);
-      if (blobURL) URL.revokeObjectURL(blobURL);
-      blobURL = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+      var bytes = await decryptEnvelope(envelope, password);
+      var type = report.type || "html";
+      var mime = type === "pdf" ? "application/pdf" : type === "csv" ? "text/csv" : "text/html";
+      if (blobURL && blobURL !== fileURL) URL.revokeObjectURL(blobURL);
+      if (fileURL) URL.revokeObjectURL(fileURL);
+      // The file itself, for Download; and what is shown, which for a CSV
+      // is a table made from it.
+      fileURL = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      blobURL = type === "csv"
+        ? URL.createObjectURL(new Blob([csvPage(new TextDecoder().decode(bytes), report.title)], { type: "text/html" }))
+        : fileURL;
+      $("download").href = fileURL;
+      $("download").setAttribute("download", report.name || (report.title + "." + type));
       $("frame").src = blobURL; $("viewname").textContent = report.title;
       $("viewer").style.display = "flex"; $("listmsg").textContent = "";
     } catch (error) {
