@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
+<meta name="generator" content="igi-page-3-tabs">
 <title>Coaches — InGameInsights</title>
 <meta name="theme-color" content="#0b3d2e">
 <link rel="icon" type="image/png" href="../assets/logo.png">
@@ -25,6 +26,10 @@
   button:disabled { opacity:.6; cursor:default; }
   .msg { margin-top:14px; min-height:1.5em; color:#ffb4a8; }
   .msg.ok { color:var(--cream-soft); }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:18px; }
+  .tabs button { background:transparent; color:var(--cream-soft); border:1px solid var(--field-line); padding:8px 14px; border-radius:999px; font-weight:600; font-size:15px; }
+  .tabs button.on { background:var(--cream); color:var(--field); border-color:var(--cream); }
+  .tabs .count { font-size:12px; font-weight:500; margin-left:6px; opacity:.75; }
   ul.reports { list-style:none; margin-top:8px; }
   details { margin-bottom:18px; }
   summary { cursor:pointer; font-size:20px; font-weight:700; padding:6px 0; }
@@ -177,6 +182,12 @@ if (typeof document !== "undefined") (function () {
     $("go").disabled = false;
   }
 
+  // Which tab is open, kept for the visit so coming back from a report
+  // lands on the same one.
+  var activeTab = null;
+  function rememberTab(name) { try { sessionStorage.setItem("tab:" + location.pathname, name); } catch (e) {} }
+  function recalledTab() { try { return sessionStorage.getItem("tab:" + location.pathname); } catch (e) { return null; } }
+
   function reportItem(report) {
     var item = document.createElement("li"), link = document.createElement("a");
     var title = document.createElement("div"), when = document.createElement("div");
@@ -209,6 +220,31 @@ if (typeof document !== "undefined") (function () {
     });
     var sectioned = order.some(function (name) { return groups[name]; });
     if (groups[""]) order.push("");
+
+    // A page with sections shows them as tabs, one section at a time.
+    // While something is typed in the search box, every section that has a
+    // match is listed instead, so a search looks across all of them.
+    var names = order.filter(function (name) { return groups[name]; });
+    if (sectioned && !words.length && names.length > 1) {
+      if (names.indexOf(activeTab) < 0) activeTab = names.indexOf(recalledTab()) >= 0 ? recalledTab() : names[0];
+      var tabs = document.createElement("div"); tabs.className = "tabs"; tabs.setAttribute("role", "tablist");
+      names.forEach(function (name) {
+        var tab = document.createElement("button"), count = document.createElement("span");
+        tab.type = "button"; tab.setAttribute("role", "tab");
+        tab.setAttribute("aria-selected", name === activeTab ? "true" : "false");
+        if (name === activeTab) tab.className = "on";
+        tab.textContent = name || "Other";
+        count.className = "count"; count.textContent = groups[name].length;
+        tab.appendChild(count);
+        tab.addEventListener("click", function () { activeTab = name; rememberTab(name); drawReports(manifest, ""); });
+        tabs.appendChild(tab);
+      });
+      box.appendChild(tabs);
+      var shown = document.createElement("ul"); shown.className = "reports";
+      groups[activeTab].forEach(function (report) { shown.appendChild(reportItem(report)); });
+      box.appendChild(shown);
+      return;
+    }
     order.forEach(function (name) {
       if (!groups[name]) return;
       var list = document.createElement("ul"); list.className = "reports";
